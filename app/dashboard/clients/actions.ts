@@ -1,0 +1,166 @@
+'use server'
+
+import { createClient } from '@/lib/supabase/server'
+import { revalidatePath } from 'next/cache'
+
+export async function createClientAction(formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const { error } = await supabase.from('clients').insert({
+    company_name: formData.get('company_name') as string,
+    contact_person: formData.get('contact_person') as string || null,
+    phone: formData.get('phone') as string || null,
+    email: formData.get('email') as string || null,
+    address: formData.get('address') as string || null,
+    industry: formData.get('industry') as string || null,
+    notes: formData.get('notes') as string || null,
+    status: 'new',
+    created_by: user.id,
+  })
+
+  if (error) return { error: error.message }
+
+  revalidatePath('/dashboard/clients')
+  return { success: true }
+}
+
+export async function updateClientAction(clientId: string, formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const { error } = await supabase.from('clients').update({
+    company_name: formData.get('company_name') as string,
+    contact_person: formData.get('contact_person') as string || null,
+    phone: formData.get('phone') as string || null,
+    email: formData.get('email') as string || null,
+    address: formData.get('address') as string || null,
+    industry: formData.get('industry') as string || null,
+    notes: formData.get('notes') as string || null,
+  }).eq('id', clientId)
+
+  if (error) return { error: error.message }
+
+  revalidatePath('/dashboard/clients')
+  revalidatePath(`/dashboard/clients/${clientId}`)
+  return { success: true }
+}
+
+export async function updateClientStatusAction(clientId: string, newStatus: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  // Get current status
+  const { data: client } = await supabase.from('clients').select('status').eq('id', clientId).single()
+
+  const { error } = await supabase.from('clients').update({ status: newStatus }).eq('id', clientId)
+  if (error) return { error: error.message }
+
+  // Log status change
+  await supabase.from('client_status_history').insert({
+    client_id: clientId,
+    changed_by: user.id,
+    previous_status: client?.status || null,
+    new_status: newStatus,
+  })
+
+  revalidatePath('/dashboard/clients')
+  revalidatePath(`/dashboard/clients/${clientId}`)
+  return { success: true }
+}
+
+export async function assignConsultantAction(clientId: string, consultantId: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  // Check if already assigned
+  const { data: existing } = await supabase.from('client_assignments')
+    .select('id')
+    .eq('client_id', clientId)
+    .eq('consultant_id', consultantId)
+    .eq('is_active', true)
+    .single()
+
+  if (existing) return { error: 'Consultant already assigned' }
+
+  const { error } = await supabase.from('client_assignments').insert({
+    client_id: clientId,
+    consultant_id: consultantId,
+    assigned_by: user.id,
+  })
+
+  if (error) return { error: error.message }
+
+  // Notify consultant
+  const { data: clientData } = await supabase.from('clients').select('company_name').eq('id', clientId).single()
+  await supabase.from('notifications').insert({
+    recipient_id: consultantId,
+    type: 'client_assigned',
+    message: `You have been assigned to client: ${clientData?.company_name}`,
+    reference_id: clientId,
+    reference_type: 'client',
+  })
+
+  revalidatePath(`/dashboard/clients/${clientId}`)
+  return { success: true }
+}
+
+export async function assignMultipleConsultantsAction(clientId: string, consultantIds: string[]) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+  if (!consultantIds.length) return { error: 'No consultants selected' }
+
+  const { data: clientData } = await supabase.from('clients').select('company_name').eq('id', clientId).single()
+
+  const results = await Promise.all(
+    consultantIds.map(async (consultantId) => {
+      // Skip if already assigned
+      const { data: existing } = await supabase.from('client_assignments')
+        .select('id')
+        .eq('client_id', clientId)
+        .eq('consultant_id', consultantId)
+        .eq('is_active', true)
+        .single()
+      if (existing) return null
+
+      const { error } = await supabase.from('client_assignments').insert({
+        client_id: clientId,
+        consultant_id: consultantId,
+        assigned_by: user.id,
+      })
+      if (error) return error.message
+
+      await supabase.from('notifications').insert({
+        recipient_id: consultantId,
+        type: 'client_assigned',
+        message: `You have been assigned to client: ${clientData?.company_name}`,
+        reference_id: clientId,
+        reference_type: 'client',
+      })
+      return null
+    })
+  )
+
+  const errors = results.filter(Boolean)
+  revalidatePath(`/dashboard/clients/${clientId}`)
+  if (errors.length) return { error: errors.join(', ') }
+  return { success: true }
+}
+
+export async function unassignConsultantAction(assignmentId: string, clientId: string) {
+  const supabase = await createClient()
+
+  const { error } = await supabase.from('client_assignments')
+    .update({ is_active: false })
+    .eq('id', assignmentId)
+
+  if (error) return { error: error.message }
+
+  revalidatePath(`/dashboard/clients/${clientId}`)
+  return { success: true }
+}
