@@ -9,15 +9,17 @@ export default async function FlaggedPage() {
   const { data: { user } } = await supabase.auth.getUser()
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user!.id).single()
   const isAdmin = profile?.role === 'admin'
+  console.log('[FLAGGED DEBUG] isAdmin:', isAdmin, '| profile:', profile)
 
   let rawVisits: any[] = []
 
   if (isAdmin) {
-    const { data } = await admin
+    const { data, error } = await admin
       .from('visits')
       .select('*, clients:client_id(company_name), visit_outcomes:outcome_id(label)')
       .eq('is_flagged', true)
       .order('created_at', { ascending: false })
+    console.log('[FLAGGED DEBUG] admin visits:', data?.length, 'error:', error)
     rawVisits = data ?? []
   } else {
     const { data: assignments } = await supabase
@@ -29,12 +31,13 @@ export default async function FlaggedPage() {
     const clientIds = (assignments ?? []).map((a: any) => a.client_id)
 
     if (clientIds.length > 0) {
-      const { data } = await admin
+      const { data, error } = await admin
         .from('visits')
         .select('*, clients:client_id(company_name), visit_outcomes:outcome_id(label)')
         .eq('is_flagged', true)
         .in('client_id', clientIds)
         .order('created_at', { ascending: false })
+      console.log('[FLAGGED DEBUG] consultant visits:', data?.length, 'error:', error, 'clientIds:', clientIds)
       rawVisits = data ?? []
     }
   }

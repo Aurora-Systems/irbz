@@ -35,9 +35,11 @@ export function VisitsList({ visits, isAdmin }: Props) {
   const [typeFilter, setTypeFilter] = useState<string>('all')
 
   const filtered = visits.filter(v => {
-    const matchesSearch = v.clients?.company_name.toLowerCase().includes(search.toLowerCase()) ||
-      v.profiles?.full_name.toLowerCase().includes(search.toLowerCase()) ||
-      v.notes?.toLowerCase().includes(search.toLowerCase())
+    const s = search.toLowerCase()
+    const matchesSearch = !s ||
+      v.clients?.company_name?.toLowerCase().includes(s) ||
+      v.profiles?.full_name?.toLowerCase().includes(s) ||
+      v.notes?.toLowerCase().includes(s)
     const matchesType = typeFilter === 'all' || v.visit_type === typeFilter
     return matchesSearch && matchesType
   })
