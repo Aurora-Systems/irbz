@@ -11,10 +11,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { Plus, Users, Loader2, Copy } from 'lucide-react'
-import { inviteUserAction, toggleUserActiveAction } from '@/app/dashboard/users/actions'
+import { inviteUserAction, toggleUserActiveAction, adminResetPasswordAction } from '@/app/dashboard/users/actions'
 import { toast } from 'sonner'
 import { format } from 'date-fns'
 import type { Profile } from '@/lib/types'
+import { Key } from 'lucide-react'
 
 interface Props {
   users: Profile[]
@@ -22,7 +23,10 @@ interface Props {
 
 export function UserManagement({ users }: Props) {
   const [showInvite, setShowInvite] = useState(false)
+  const [showReset, setShowReset] = useState(false)
+  const [resetUserId, setResetUserId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [togglingUserId, setTogglingUserId] = useState<string | null>(null)
   const [tempPassword, setTempPassword] = useState<string | null>(null)
   const router = useRouter()
 
@@ -40,12 +44,30 @@ export function UserManagement({ users }: Props) {
   }
 
   async function handleToggle(userId: string, isActive: boolean) {
+    setTogglingUserId(userId)
     const result = await toggleUserActiveAction(userId, isActive)
-    if (result.error) toast.error(result.error)
-    else {
+    if (result.error) {
+      toast.error(result.error)
+      setTogglingUserId(null)
+    } else {
       toast.success(isActive ? 'User activated' : 'User deactivated')
       router.refresh()
+      setTogglingUserId(null)
     }
+  }
+
+  async function handleResetPassword(formData: FormData) {
+    if (!resetUserId) return
+    setLoading(true)
+    const result = await adminResetPasswordAction(resetUserId, formData)
+    if (result.error) {
+      toast.error(result.error)
+    } else {
+      toast.success('Password reset successfully')
+      setShowReset(false)
+      setResetUserId(null)
+    }
+    setLoading(false)
   }
 
   return (
@@ -92,9 +114,18 @@ export function UserManagement({ users }: Props) {
                   <p className="text-xs text-muted-foreground hidden sm:block">
                     Joined {format(new Date(u.created_at), 'MMM d, yyyy')}
                   </p>
+                  <Button 
+                    size="icon" 
+                    variant="ghost" 
+                    title="Reset Password"
+                    onClick={() => { setResetUserId(u.id); setShowReset(true) }}
+                  >
+                    <Key className="h-4 w-4 text-muted-foreground" />
+                  </Button>
                   <Switch
                     checked={u.is_active}
                     onCheckedChange={(checked) => handleToggle(u.id, checked)}
+                    disabled={togglingUserId === u.id}
                     aria-label={`Toggle ${u.full_name} active status`}
                   />
                 </div>
@@ -160,6 +191,31 @@ export function UserManagement({ users }: Props) {
               </div>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Reset Password Dialog */}
+      <Dialog open={showReset} onOpenChange={setShowReset}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reset User Password</DialogTitle>
+          </DialogHeader>
+          <form action={handleResetPassword} className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
+              Enter a new password for <strong>{users.find(u => u.id === resetUserId)?.full_name}</strong>.
+            </p>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="new_password">New Password</Label>
+              <Input id="new_password" name="password" type="password" required />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setShowReset(false)}>Cancel</Button>
+              <Button type="submit" disabled={loading} variant="destructive">
+                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Reset Password
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

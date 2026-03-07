@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
-import { ArrowLeft, Pencil, Trash2, UserPlus, UserMinus, Clock, Flag } from 'lucide-react'
+import { ArrowLeft, Pencil, Trash2, UserPlus, UserMinus, Clock, Flag, Loader2 } from 'lucide-react'
 import { CLIENT_STATUS_LABELS, CLIENT_STATUS_COLORS, VISIT_TYPE_LABELS, type ClientStatus, type Client, type VisitType } from '@/lib/types'
 import { updateClientStatusAction, assignMultipleConsultantsAction, unassignConsultantAction, deleteClientAction } from '@/app/dashboard/clients/actions'
 import { ClientFormDialog } from './client-form-dialog'
@@ -29,6 +29,9 @@ interface Props {
 export function ClientDetail({ client, assignments, visits, statusHistory, consultants, isAdmin }: Props) {
   const [showEdit, setShowEdit] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [statusLoading, setStatusLoading] = useState(false)
+  const [assigningLoading, setAssigningLoading] = useState(false)
+  const [unassigningId, setUnassigningId] = useState<string | null>(null)
   const [selectedConsultants, setSelectedConsultants] = useState<string[]>([])
   const router = useRouter()
 
@@ -45,23 +48,30 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
   }
 
   async function handleStatusChange(newStatus: string) {
+    setStatusLoading(true)
     const result = await updateClientStatusAction(client.id, newStatus)
-    if (result.error) toast.error(result.error)
-    else {
+    if (result.error) {
+      toast.error(result.error)
+      setStatusLoading(false)
+    } else {
       toast.success('Status updated')
       router.refresh()
+      setStatusLoading(false)
     }
   }
 
   async function handleAssign() {
     if (!selectedConsultants.length) return
+    setAssigningLoading(true)
     const result = await assignMultipleConsultantsAction(client.id, selectedConsultants)
-    if (result.error) toast.error(result.error)
-    else {
+    if (result.error) {
+      toast.error(result.error)
+    } else {
       toast.success(`${selectedConsultants.length} consultant(s) assigned`)
       setSelectedConsultants([])
       router.refresh()
     }
+    setAssigningLoading(false)
   }
 
   function toggleConsultant(id: string) {
@@ -71,11 +81,15 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
   }
 
   async function handleUnassign(assignmentId: string) {
+    setUnassigningId(assignmentId)
     const result = await unassignConsultantAction(assignmentId, client.id)
-    if (result.error) toast.error(result.error)
-    else {
+    if (result.error) {
+      toast.error(result.error)
+      setUnassigningId(null)
+    } else {
       toast.success('Consultant unassigned')
       router.refresh()
+      setUnassigningId(null)
     }
   }
 
@@ -172,9 +186,9 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
               <CardTitle className="text-base">Status</CardTitle>
             </CardHeader>
             <CardContent>
-              <Select value={client.status} onValueChange={handleStatusChange}>
+              <Select value={client.status} onValueChange={handleStatusChange} disabled={statusLoading}>
                 <SelectTrigger>
-                  <SelectValue />
+                  {statusLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <SelectValue />}
                 </SelectTrigger>
                 <SelectContent>
                   {Object.entries(CLIENT_STATUS_LABELS).map(([key, label]) => (
@@ -200,8 +214,17 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
                     <p className="text-xs text-muted-foreground">Since {format(new Date(a.assigned_at), 'MMM d, yyyy')}</p>
                   </div>
                   {isAdmin && (
-                    <Button variant="ghost" size="icon" onClick={() => handleUnassign(a.id)}>
-                      <UserMinus className="h-4 w-4 text-muted-foreground" />
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      onClick={() => handleUnassign(a.id)}
+                      disabled={unassigningId === a.id}
+                    >
+                      {unassigningId === a.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                      ) : (
+                        <UserMinus className="h-4 w-4 text-muted-foreground" />
+                      )}
                     </Button>
                   )}
                 </div>
@@ -213,12 +236,13 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
                     <p className="text-xs text-muted-foreground">Select consultants to assign:</p>
                     <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
                       {availableConsultants.map(c => (
-                        <label key={c.id} className="flex items-center gap-2 cursor-pointer rounded px-2 py-1 hover:bg-muted/50">
+                        <label key={c.id} className={`flex items-center gap-2 cursor-pointer rounded px-2 py-1 hover:bg-muted/50 ${assigningLoading ? 'opacity-50 pointer-events-none' : ''}`}>
                           <input
                             type="checkbox"
                             className="accent-primary"
                             checked={selectedConsultants.includes(c.id)}
                             onChange={() => toggleConsultant(c.id)}
+                            disabled={assigningLoading}
                           />
                           <span className="text-sm text-foreground">{c.full_name}</span>
                         </label>
@@ -227,10 +251,14 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
                     <Button
                       size="sm"
                       onClick={handleAssign}
-                      disabled={!selectedConsultants.length}
+                      disabled={!selectedConsultants.length || assigningLoading}
                       className="w-full"
                     >
-                      <UserPlus className="mr-2 h-4 w-4" />
+                      {assigningLoading ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <UserPlus className="mr-2 h-4 w-4" />
+                      )}
                       Assign {selectedConsultants.length > 0 ? `(${selectedConsultants.length})` : ''}
                     </Button>
                   </div>

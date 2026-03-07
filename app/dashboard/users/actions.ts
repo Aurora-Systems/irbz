@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { createAdminClient } from '@/lib/supabase/admin'
 
 export async function inviteUserAction(formData: FormData) {
   const supabase = await createClient()
@@ -17,20 +18,18 @@ export async function inviteUserAction(formData: FormData) {
   const phone = formData.get('phone') as string || null
   const role = formData.get('role') as string
 
-  // Create user with Supabase Auth using a temp password - user will reset later
+  // Create user with Supabase Admin Auth - this bypasses email confirmation
   const tempPassword = `IRBZ-${Math.random().toString(36).slice(2, 10)}!Aa1`
+  const adminClient = createAdminClient()
 
-  const { data: authData, error: authError } = await supabase.auth.signUp({
+  const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
     email,
     password: tempPassword,
-    options: {
-      data: {
-        full_name: fullName,
-        role: role,
-      },
-      emailRedirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ||
-        `${process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'}/login`,
-    },
+    email_confirm: true,
+    user_metadata: {
+      full_name: fullName,
+      role: role,
+    }
   })
 
   if (authError) return { error: authError.message }
@@ -56,5 +55,30 @@ export async function toggleUserActiveAction(userId: string, isActive: boolean) 
   if (error) return { error: error.message }
 
   revalidatePath('/dashboard/users')
+  return { success: true }
+}
+
+export async function adminResetPasswordAction(userId: string, formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user: currentUser } } = await supabase.auth.getUser()
+  if (!currentUser) return { error: 'Not authenticated' }
+
+  // Check if admin
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', currentUser.id).single()
+  if (profile?.role !== 'admin') return { error: 'Only admins can reset passwords' }
+
+  const password = formData.get('password') as string
+  if (!password || password.length < 6) {
+    return { error: 'Password must be at least 6 characters' }
+  }
+
+  const adminClient = createAdminClient()
+  const { error } = await adminClient.auth.admin.updateUserById(userId, {
+    password: password,
+    email_confirm: true
+  })
+
+  if (error) return { error: error.message }
+
   return { success: true }
 }
