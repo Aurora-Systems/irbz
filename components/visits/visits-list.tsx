@@ -30,14 +30,27 @@ interface Props {
   isAdmin: boolean
 }
 
-export function VisitsList({ visits, isAdmin }: Props) {
+export function VisitsList({ visits, outcomes, isAdmin }: Props) {
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState<string>('all')
 
+  const getClientName = (v: VisitRow) => {
+    if (!v.clients) return null
+    if (Array.isArray(v.clients)) return v.clients[0]?.company_name
+    return (v.clients as { company_name: string }).company_name
+  }
+
+  const getOutcomeLabel = (v: VisitRow) => {
+    if (!v.visit_outcomes) return null
+    if (Array.isArray(v.visit_outcomes)) return v.visit_outcomes[0]?.label
+    return (v.visit_outcomes as { label: string }).label
+  }
+
   const filtered = visits.filter(v => {
     const s = search.toLowerCase()
+    const clientName = getClientName(v)
     const matchesSearch = !s ||
-      v.clients?.company_name?.toLowerCase().includes(s) ||
+      clientName?.toLowerCase().includes(s) ||
       v.profiles?.full_name?.toLowerCase().includes(s) ||
       v.notes?.toLowerCase().includes(s)
     const matchesType = typeFilter === 'all' || v.visit_type === typeFilter
@@ -115,7 +128,7 @@ export function VisitsList({ visits, isAdmin }: Props) {
                   onClick={() => window.location.href = `/dashboard/visits/${visit.id}`}
                 >
                   <TableCell className="font-medium text-foreground">
-                    {visit.clients?.company_name || <span className="text-muted-foreground opacity-50">Unknown</span>}
+                    {getClientName(visit) || <span className="text-muted-foreground opacity-50">Unknown</span>}
                     <p className="text-xs text-muted-foreground font-normal sm:hidden">
                       {visit.profiles?.full_name}
                     </p>
@@ -132,7 +145,7 @@ export function VisitsList({ visits, isAdmin }: Props) {
                     </Badge>
                   </TableCell>
                   <TableCell className="hidden md:table-cell text-muted-foreground text-sm">
-                    {visit.visit_outcomes?.label || <span className="opacity-40">—</span>}
+                    {getOutcomeLabel(visit) || <span className="opacity-40">—</span>}
                   </TableCell>
                   <TableCell className="hidden lg:table-cell text-muted-foreground text-sm">
                     {format(new Date(visit.visit_date), 'MMM d, yyyy h:mm a')}

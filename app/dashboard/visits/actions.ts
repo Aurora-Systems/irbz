@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { format } from 'date-fns'
@@ -89,7 +90,8 @@ export async function flagVisitAction(visitId: string, reason: string) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' }
 
-  const { error } = await supabase.from('visits').update({
+  const adminClient = createAdminClient()
+  const { error } = await adminClient.from('visits').update({
     is_flagged: true,
     flag_reason: reason,
   }).eq('id', visitId)
@@ -97,10 +99,10 @@ export async function flagVisitAction(visitId: string, reason: string) {
   if (error) return { error: error.message }
 
   // Notify admins
-  const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin')
+  const { data: admins } = await adminClient.from('profiles').select('id').eq('role', 'admin')
   if (admins) {
     for (const admin of admins) {
-      await supabase.from('notifications').insert({
+      await adminClient.from('notifications').insert({
         recipient_id: admin.id,
         type: 'flag_raised',
         message: `A visit has been flagged: ${reason}`,
@@ -120,7 +122,8 @@ export async function resolveFlagAction(visitId: string, resolutionNote: string)
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' }
 
-  const { error } = await supabase.from('visits').update({
+  const adminClient = createAdminClient()
+  const { error } = await adminClient.from('visits').update({
     flag_resolved: true,
     flag_resolved_by: user.id,
     flag_resolution_note: resolutionNote,

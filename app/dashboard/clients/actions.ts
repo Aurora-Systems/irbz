@@ -11,6 +11,7 @@ export async function createClientAction(formData: FormData) {
 
   const company_name = (formData.get('company_name') as string).trim()
   const force = formData.get('force') === 'true'
+  const admin = createAdminClient()
 
   // Duplicate / similar name detection (skip if user already confirmed)
   if (!force) {
@@ -18,7 +19,7 @@ export async function createClientAction(formData: FormData) {
     // Build a simple OR filter: any word from the name appears in existing names
     const filters = nameParts.map(w => `company_name.ilike.%${w}%`).join(',')
     const { data: similar } = filters
-      ? await supabase.from('clients').select('id, company_name').or(filters)
+      ? await admin.from('clients').select('id, company_name').or(filters)
       : { data: [] }
 
     if (similar && similar.length > 0) {
@@ -33,7 +34,7 @@ export async function createClientAction(formData: FormData) {
     }
   }
 
-  const { data: newClient, error } = await supabase.from('clients').insert({
+  const { data: newClient, error } = await admin.from('clients').insert({
     company_name,
     contact_person: formData.get('contact_person') as string || null,
     phone: formData.get('phone') as string || null,
@@ -48,9 +49,9 @@ export async function createClientAction(formData: FormData) {
   if (error) return { error: error.message }
 
   // Check if adding user is a consultant — if so, auto-assign them
-  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  const { data: profile } = await admin.from('profiles').select('role').eq('id', user.id).single()
   if (profile?.role === 'consultant' && newClient?.id) {
-    await supabase.from('client_assignments').insert({
+    await admin.from('client_assignments').insert({
       client_id: newClient.id,
       consultant_id: user.id,
       assigned_by: user.id,
@@ -66,7 +67,8 @@ export async function updateClientAction(clientId: string, formData: FormData) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' }
 
-  const { error } = await supabase.from('clients').update({
+  const admin = createAdminClient()
+  const { error } = await admin.from('clients').update({
     company_name: formData.get('company_name') as string,
     contact_person: formData.get('contact_person') as string || null,
     phone: formData.get('phone') as string || null,
@@ -88,14 +90,15 @@ export async function updateClientStatusAction(clientId: string, newStatus: stri
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' }
 
+  const admin = createAdminClient()
   // Get current status
-  const { data: client } = await supabase.from('clients').select('status').eq('id', clientId).single()
+  const { data: client } = await admin.from('clients').select('status').eq('id', clientId).single()
 
-  const { error } = await supabase.from('clients').update({ status: newStatus }).eq('id', clientId)
+  const { error } = await admin.from('clients').update({ status: newStatus }).eq('id', clientId)
   if (error) return { error: error.message }
 
   // Log status change
-  await supabase.from('client_status_history').insert({
+  await admin.from('client_status_history').insert({
     client_id: clientId,
     changed_by: user.id,
     previous_status: client?.status || null,
@@ -150,12 +153,13 @@ export async function assignMultipleConsultantsAction(clientId: string, consulta
   if (!user) return { error: 'Not authenticated' }
   if (!consultantIds.length) return { error: 'No consultants selected' }
 
-  const { data: clientData } = await supabase.from('clients').select('company_name').eq('id', clientId).single()
+  const admin = createAdminClient()
+  const { data: clientData } = await admin.from('clients').select('company_name').eq('id', clientId).single()
 
   const results = await Promise.all(
     consultantIds.map(async (consultantId) => {
       // Skip if already assigned
-      const { data: existing } = await supabase.from('client_assignments')
+      const { data: existing } = await admin.from('client_assignments')
         .select('id')
         .eq('client_id', clientId)
         .eq('consultant_id', consultantId)
@@ -163,14 +167,14 @@ export async function assignMultipleConsultantsAction(clientId: string, consulta
         .single()
       if (existing) return null
 
-      const { error } = await supabase.from('client_assignments').insert({
+      const { error } = await admin.from('client_assignments').insert({
         client_id: clientId,
         consultant_id: consultantId,
         assigned_by: user.id,
       })
       if (error) return error.message
 
-      await supabase.from('notifications').insert({
+      await admin.from('notifications').insert({
         recipient_id: consultantId,
         type: 'client_assigned',
         message: `You have been assigned to client: ${clientData?.company_name}`,
