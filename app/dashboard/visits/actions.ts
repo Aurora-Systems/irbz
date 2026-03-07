@@ -16,6 +16,23 @@ export async function createVisitAction(formData: FormData) {
   const outcomeId = formData.get('outcome_id') as string || null
   const notes = formData.get('notes') as string || null
 
+  // Security check: ensure consultant is assigned to the client
+  // (unless admin)
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  if (profile?.role === 'consultant') {
+    const { data: assignment } = await supabase
+      .from('client_assignments')
+      .select('id')
+      .eq('client_id', clientId)
+      .eq('consultant_id', user.id)
+      .eq('is_active', true)
+      .single()
+    
+    if (!assignment) {
+      return { error: 'You must be assigned to this client to log a visit. Please ask an admin to assign you.' }
+    }
+  }
+
   // Clash detection: warn if another consultant visited same client same day
   const dateStr = format(new Date(visitDate), 'yyyy-MM-dd')
   const { data: clashes } = await supabase
@@ -28,7 +45,10 @@ export async function createVisitAction(formData: FormData) {
 
   let clashWarning: string | null = null
   if (clashes && clashes.length > 0) {
-    const names = clashes.map((c: { profiles: { full_name: string } | null }) => c.profiles?.full_name).filter(Boolean).join(', ')
+    const names = (clashes as any[])
+      .map(c => Array.isArray(c.profiles) ? c.profiles[0]?.full_name : c.profiles?.full_name)
+      .filter(Boolean)
+      .join(', ')
     clashWarning = `Warning: ${names} already visited this client on the same day.`
 
     // Notify admins

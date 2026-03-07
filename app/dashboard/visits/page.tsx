@@ -12,32 +12,12 @@ export default async function VisitsPage() {
 
   let rawVisits: any[] = []
 
-  if (isAdmin) {
-    // Admins see all visits — use admin client to bypass RLS
-    const { data } = await admin
-      .from('visits')
-      .select('*, clients:client_id(company_name), visit_outcomes:outcome_id(label)')
-      .order('visit_date', { ascending: false })
-    rawVisits = data ?? []
-  } else {
-    // Consultants: get all visits for their assigned clients (bypass RLS with admin client)
-    const { data: assignments } = await supabase
-      .from('client_assignments')
-      .select('client_id')
-      .eq('consultant_id', user!.id)
-      .eq('is_active', true)
-
-    const clientIds = (assignments ?? []).map((a: any) => a.client_id)
-
-    if (clientIds.length > 0) {
-      const { data } = await admin
-        .from('visits')
-        .select('*, clients:client_id(company_name), visit_outcomes:outcome_id(label)')
-        .in('client_id', clientIds)
-        .order('visit_date', { ascending: false })
-      rawVisits = data ?? []
-    }
-  }
+  // All roles see all visits — use admin client to fetch all
+  const { data } = await admin
+    .from('visits')
+    .select('*, clients:client_id(company_name), visit_outcomes:outcome_id(label)')
+    .order('visit_date', { ascending: false })
+  rawVisits = data ?? []
 
   // Fetch consultant names separately and merge
   const consultantIds = [...new Set(rawVisits.map((v: any) => v.consultant_id).filter(Boolean))]

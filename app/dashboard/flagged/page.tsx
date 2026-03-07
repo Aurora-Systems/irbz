@@ -13,34 +13,13 @@ export default async function FlaggedPage() {
 
   let rawVisits: any[] = []
 
-  if (isAdmin) {
-    const { data, error } = await admin
-      .from('visits')
-      .select('*, clients:client_id(company_name), visit_outcomes:outcome_id(label)')
-      .eq('is_flagged', true)
-      .order('created_at', { ascending: false })
-    console.log('[FLAGGED DEBUG] admin visits:', data?.length, 'error:', error)
-    rawVisits = data ?? []
-  } else {
-    const { data: assignments } = await supabase
-      .from('client_assignments')
-      .select('client_id')
-      .eq('consultant_id', user!.id)
-      .eq('is_active', true)
-
-    const clientIds = (assignments ?? []).map((a: any) => a.client_id)
-
-    if (clientIds.length > 0) {
-      const { data, error } = await admin
-        .from('visits')
-        .select('*, clients:client_id(company_name), visit_outcomes:outcome_id(label)')
-        .eq('is_flagged', true)
-        .in('client_id', clientIds)
-        .order('created_at', { ascending: false })
-      console.log('[FLAGGED DEBUG] consultant visits:', data?.length, 'error:', error, 'clientIds:', clientIds)
-      rawVisits = data ?? []
-    }
-  }
+  // All roles see all flagged visits — use admin client to bypass RLS
+  const { data, error } = await admin
+    .from('visits')
+    .select('*, clients:client_id(company_name), visit_outcomes:outcome_id(label)')
+    .eq('is_flagged', true)
+    .order('created_at', { ascending: false })
+  rawVisits = data ?? []
 
   const consultantIds = [...new Set(rawVisits.map((v: any) => v.consultant_id).filter(Boolean))]
   const { data: consultantProfiles } = consultantIds.length > 0
