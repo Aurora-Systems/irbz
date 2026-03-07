@@ -117,7 +117,7 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button variant="destructive" size="icon" disabled={deleting}>
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-4 w-4 text-white" />
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
@@ -131,7 +131,7 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
                   <AlertDialogAction
                     onClick={handleDelete}
-                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    className="bg-destructive text-white hover:bg-destructive/90"
                     disabled={deleting}
                   >
                     {deleting ? 'Deleting…' : 'Yes, delete client'}
