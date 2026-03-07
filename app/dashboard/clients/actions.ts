@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 
 export async function createClientAction(formData: FormData) {
@@ -8,8 +9,32 @@ export async function createClientAction(formData: FormData) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' }
 
-  const { error } = await supabase.from('clients').insert({
-    company_name: formData.get('company_name') as string,
+  const company_name = (formData.get('company_name') as string).trim()
+  const force = formData.get('force') === 'true'
+
+  // Duplicate / similar name detection (skip if user already confirmed)
+  if (!force) {
+    const nameParts = company_name.split(/\s+/).filter(w => w.length > 2)
+    // Build a simple OR filter: any word from the name appears in existing names
+    const filters = nameParts.map(w => `company_name.ilike.%${w}%`).join(',')
+    const { data: similar } = filters
+      ? await supabase.from('clients').select('id, company_name').or(filters)
+      : { data: [] }
+
+    if (similar && similar.length > 0) {
+      // Case-insensitive exact-ish match first, then substring matches
+      const exactMatch = similar.find(
+        c => c.company_name.toLowerCase() === company_name.toLowerCase()
+      )
+      return {
+        duplicates: similar.map(c => ({ id: c.id, company_name: c.company_name })),
+        exactMatch: !!exactMatch,
+      }
+    }
+  }
+
+  const { data: newClient, error } = await supabase.from('clients').insert({
+    company_name,
     contact_person: formData.get('contact_person') as string || null,
     phone: formData.get('phone') as string || null,
     email: formData.get('email') as string || null,
@@ -18,9 +43,19 @@ export async function createClientAction(formData: FormData) {
     notes: formData.get('notes') as string || null,
     status: 'new',
     created_by: user.id,
-  })
+  }).select('id').single()
 
   if (error) return { error: error.message }
+
+  // Check if adding user is a consultant — if so, auto-assign them
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  if (profile?.role === 'consultant' && newClient?.id) {
+    await supabase.from('client_assignments').insert({
+      client_id: newClient.id,
+      consultant_id: user.id,
+      assigned_by: user.id,
+    })
+  }
 
   revalidatePath('/dashboard/clients')
   return { success: true }
@@ -164,3 +199,29 @@ export async function unassignConsultantAction(assignmentId: string, clientId: s
   revalidatePath(`/dashboard/clients/${clientId}`)
   return { success: true }
 }
+
+export async function deleteClientAction(clientId: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  // Guard: only admins can delete clients
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+  if (profile?.role !== 'admin') return { error: 'Unauthorized' }
+
+  // Use service role client to bypass RLS for all deletions
+  const admin = createAdminClient()
+
+  // Delete in dependency order to avoid FK violations
+  await admin.from('notifications').delete().eq('reference_id', clientId).eq('reference_type', 'client')
+  await admin.from('client_status_history').delete().eq('client_id', clientId)
+  await admin.from('client_assignments').delete().eq('client_id', clientId)
+  await admin.from('visits').delete().eq('client_id', clientId)
+
+  const { error } = await admin.from('clients').delete().eq('id', clientId)
+  if (error) return { error: error.message }
+
+  revalidatePath('/dashboard/clients')
+  return { success: true }
+}
+
