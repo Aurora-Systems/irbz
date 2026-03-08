@@ -24,9 +24,10 @@ interface Props {
   statusHistory: { id: string; previous_status: string | null; new_status: string; changed_at: string; note: string | null; profiles: { full_name: string } | null }[]
   consultants: { id: string; full_name: string }[]
   isAdmin: boolean
+  currentUserId: string
 }
 
-export function ClientDetail({ client, assignments, visits, statusHistory, consultants, isAdmin }: Props) {
+export function ClientDetail({ client, assignments, visits, statusHistory, consultants, isAdmin, currentUserId }: Props) {
   const [showEdit, setShowEdit] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [statusLoading, setStatusLoading] = useState(false)
@@ -94,6 +95,8 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
   }
 
   const assignedIds = assignments.map(a => a.consultant_id)
+  const isAssigned = assignedIds.includes(currentUserId)
+  const canModify = isAdmin || isAssigned
   const availableConsultants = consultants.filter(c => !assignedIds.includes(c.id))
 
   return (
@@ -185,8 +188,8 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
             <CardHeader>
               <CardTitle className="text-base">Status</CardTitle>
             </CardHeader>
-            <CardContent>
-              <Select value={client.status} onValueChange={handleStatusChange} disabled={statusLoading}>
+            <CardContent className="flex flex-col gap-2">
+              <Select value={client.status} onValueChange={handleStatusChange} disabled={statusLoading || !canModify}>
                 <SelectTrigger>
                   {statusLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <SelectValue />}
                 </SelectTrigger>
@@ -196,6 +199,11 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
                   ))}
                 </SelectContent>
               </Select>
+              {!canModify && (
+                <p className="text-[10px] text-destructive font-medium">
+                  You need to be assigned to this client to update status
+                </p>
+              )}
             </CardContent>
           </Card>
 
@@ -273,9 +281,20 @@ export function ClientDetail({ client, assignments, visits, statusHistory, consu
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">Recent Visits</CardTitle>
-          <Button size="sm" asChild>
-            <Link href={`/dashboard/visits/new?client=${client.id}`}>Log Visit</Link>
-          </Button>
+          <div className="flex flex-col items-end gap-1">
+            <Button size="sm" asChild={canModify} disabled={!canModify}>
+              {canModify ? (
+                <Link href={`/dashboard/visits/new?client=${client.id}`}>Log Visit</Link>
+              ) : (
+                'Log Visit'
+              )}
+            </Button>
+            {!canModify && (
+              <p className="text-[10px] text-destructive font-medium">
+                You need to be assigned to this client to log a visit
+              </p>
+            )}
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           <Table>

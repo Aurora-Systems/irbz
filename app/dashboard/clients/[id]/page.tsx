@@ -38,17 +38,37 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
     profiles: profileMap[a.consultant_id] ?? null,
   }))
 
-  const { data: visits } = await admin
+  const { data: rawVisits } = await admin
     .from('visits')
-    .select('*, profiles:consultant_id(full_name), visit_outcomes:outcome_id(label)')
+    .select('*, visit_outcomes:outcome_id(label)')
     .eq('client_id', id)
     .order('visit_date', { ascending: false })
 
-  const { data: statusHistory } = await admin
+  const visitConsultantIds = [...new Set((rawVisits ?? []).map(v => v.consultant_id).filter(Boolean))]
+  const { data: visitProfiles } = visitConsultantIds.length > 0
+    ? await admin.from('profiles').select('id, full_name').in('id', visitConsultantIds)
+    : { data: [] }
+  const visitProfileMap = Object.fromEntries((visitProfiles ?? []).map(p => [p.id, p]))
+  const visits = (rawVisits ?? []).map(v => ({
+    ...v,
+    profiles: visitProfileMap[v.consultant_id] ?? null,
+  }))
+
+  const { data: rawStatusHistory } = await admin
     .from('client_status_history')
-    .select('*, profiles:changed_by(full_name)')
+    .select('*')
     .eq('client_id', id)
     .order('changed_at', { ascending: false })
+
+  const statusChangedByIds = [...new Set((rawStatusHistory ?? []).map(h => h.changed_by).filter(Boolean))]
+  const { data: statusProfiles } = statusChangedByIds.length > 0
+    ? await admin.from('profiles').select('id, full_name').in('id', statusChangedByIds)
+    : { data: [] }
+  const statusProfileMap = Object.fromEntries((statusProfiles ?? []).map(p => [p.id, p]))
+  const statusHistory = (rawStatusHistory ?? []).map(h => ({
+    ...h,
+    profiles: statusProfileMap[h.changed_by] ?? null,
+  }))
 
   const { data: consultants } = isAdmin
     ? await admin.from('profiles').select('id, full_name').eq('role', 'consultant').eq('is_active', true)
@@ -62,6 +82,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
       statusHistory={statusHistory ?? []}
       consultants={consultants ?? []}
       isAdmin={isAdmin}
+      currentUserId={user!.id}
     />
   )
 }
